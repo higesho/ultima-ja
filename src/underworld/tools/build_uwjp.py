@@ -34,8 +34,8 @@ GAMES = {
                 # 声が使えると声の番号だけ覚えて字幕を作らない（英語版でも字幕が出ない）ので、表を常駐部の cut0d に差し替え、
                 # 「声あり」の印（場面の +49 の bit 5）を外して 1 回（字幕を作る）、戻してもう 1 回（声）呼ぶ
                 CUT0D=dict(TAB=0x123A + 13 * 4, SEG=0x59B8, OFF=0x52),
-                # 下の巻物の窓の記録（scroll_code）。B+3603 が [3650] で今の窓を指す
-                SCROLLS=[0xA60]),
+                # 下の巻物の窓の記録（scroll_code）。B+3603 が [3650] で今の窓を指す。(窓, 上の端, 行の上, 写す先の上)
+                SCROLLS=[(0xA60, 32, 32, 32)]),
     'uw2': dict(DG=0x65E9, SEG_STR=0x3265, GS=0x601, SEG_RING=0x617D, RINGIDX=0x8F2, CASE1=0x82B, CASE2=0x86E,
                 SEG_LIB=0x85, SEG_LIBDS=0x370D, WFAR=0x454B, SEG_CHUNK=0x342C, CHUNK=0x23F, CHUNKW=0x3F9A,
                 L_H=0x4D0E, L_RB=0x4D10, L_TAB=0x4D18, L_W1=0x2D3C, L_W2=0x2D3E,
@@ -51,8 +51,9 @@ GAMES = {
                 # 英語の 6 行・幅 82 の範囲なので、上にずらした行と長い日本語の名前が残る。4D51 の mov ax,[bp+6] を
                 # int 66h にして、この呼び出し（戻り先 1B69）だけ y1 を 1 上に、x2 を枠の内側の右端にする
                 FILL=dict(OFF=0x4D51, RET=0x1B69, ARGS=(0x47, 0x81, 0x98, 0x7C), Y1=0x82, X2=0xA2),
-                # 下の巻物の窓の記録（scroll_code）。B+342C が [34B0] で今の窓を指す。938 = 会話のとき、962 = ふだん
-                SCROLLS=[0x938, 0x962]),
+                # 下の巻物の窓の記録（scroll_code）。B+342C が [34B0] で今の窓を指す。938 = ふだん、962 = 会話の選択肢。
+                # (窓, 上の端, 行の上, 写す先の上)
+                SCROLLS=[(0x938, 31, 32, 31), (0x962, 31, 32, 32)]),
 }
 G = GAMES['uw1']
 DG = G['DG']
@@ -1557,15 +1558,15 @@ def scroll_code(g):
     行の上を 32 にすると 32・24・16・8 の 4 行が入る（美咲の字は行の上から 1〜7 ドット目 = 31〜1）。
     写す先の上は 31 のままにして、その上の縁（32）は触らない"""
     out = []
-    for i, s in enumerate(g.get('SCROLLS', [])):
+    for i, (s, top, cur, cpy) in enumerate(g.get('SCROLLS', [])):
         out += [f'    ; 下の巻物の窓 {s:#x}: 4 行入るように',
                 f"    mov es, word ptr cs:[{V['DGSEG']:#x}]",
                 f'    cmp word ptr es:[{s + 0xe:#x}], 30', f'    jne pg_scr{i}',
                 f'    cmp word ptr es:[{s + 2:#x}], 1', f'    jne pg_scr{i}',
                 f'    cmp word ptr es:[{s + 0xa:#x}], 30', f'    jne pg_scr{i}',
-                f'    mov word ptr es:[{s:#x}], 32',
-                f'    mov word ptr es:[{s + 0xa:#x}], 32',
-                f'    mov word ptr es:[{s + 0xe:#x}], 31',
+                f'    mov word ptr es:[{s:#x}], {top}',
+                f'    mov word ptr es:[{s + 0xa:#x}], {cur}',
+                f'    mov word ptr es:[{s + 0xe:#x}], {cpy}',
                 f'pg_scr{i}:']
     return NL.join(out)
 
