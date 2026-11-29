@@ -28,7 +28,9 @@ static void make_layout(LAYOUT *L) {
  * 点の少ない字（ー・、 など）は絵と取り違えやすいので、マスにそろった位置か、すぐ隣に取った字があるときだけ使う。 */
 #define WEAK_PIX 10
 #define MAXMATCH 6000
-typedef struct { short x, y, gi, w; unsigned fg, bg; } MATCH;
+/* odd … 窓の一番上（0）か一番下（7）の行だけ、地の色が違うとき、その行の番号（-1 = なし）。oc はその行の地の色。
+ * 巻物の縁に字がかかったとき（上の縁の陰の行に字の 1 行目、下の縁の行に字の下の空き）にも字とみなす */
+typedef struct { short x, y, gi, w, odd; unsigned fg, bg, oc; } MATCH;
 static MATCH g_cand[MAXMATCH], g_acc[MAXMATCH];
 static int g_ncand, g_nacc;
 static unsigned char *g_run;     /* 同じ色が右へ何画素続くか（8 で打ち止め） */
@@ -66,14 +68,18 @@ static void make_runs(const LAYOUT *L) {
     }
 }
 
-/* (x, y) の窓を調べる。字なら候補に足す */
+/* (x, y) の窓を調べる。字なら候補に足す。
+ * 真ん中の 6 行（1〜6）は 2 色だけ。一番上と一番下の行は、どちらか 1 行だけ 3 つ目の色（その行の地）があってもよい */
 static void try_window(const LAYOUT *L, int x, int y) {
-    unsigned a = LP(L, x, y), b = 0, c;
-    unsigned __int64 ma = 0;
-    int hb = 0, r, i, gi, rd = L->rd;
-    for (r = 0; r < 8; r++) {
-        int yy = y + r * rd;
-        const unsigned char *run = g_run + (size_t)yy * L->lw + x;
+    static const int order[8] = { 1, 2, 3, 4, 5, 6, 0, 7 };
+    unsigned a = LP(L, x, y + L->rd), b = 0, c, oc = 0;
+    unsigned __int64 ma = 0, mb = 0, mo = 0;
+    int hb = 0, k, r, i, gi, rd = L->rd, odd = -1;
+    for (k = 0; k < 8; k++) {
+        int yy, edge;
+        const unsigned char *run;
+        r = order[k]; yy = y + r * rd; edge = (r == 0 || r == 7);
+        run = g_run + (size_t)yy * L->lw + x;
         if (rd == 2) {
             /* 縦 2 倍の字: 2 行が同じでないといけない */
             if (run[0] >= 8 && g_run[(size_t)(yy + 1) * L->lw + x] >= 8) {
@@ -82,30 +88,34 @@ static void try_window(const LAYOUT *L, int x, int y) {
                 for (i = 0; i < 8; i++) if (LP(L, x + i, yy) != LP(L, x + i, yy + 1)) return;
             }
         }
-        if (run[0] >= 8) {
-            c = LP(L, x, yy);
-            if (c == a) ma |= 0xFFULL << (56 - r * 8);
-            else if (!hb) { b = c; hb = 1; }
-            else if (c != b) return;
-        } else {
-            for (i = 0; i < 8; i++) {
-                c = LP(L, x + i, yy);
-                if (c == a) ma |= 1ULL << (63 - (r * 8 + i));
-                else if (!hb) { b = c; hb = 1; }
-                else if (c != b) return;
-            }
+        for (i = 0; i < 8; i++) {
+            int n = 1;
+            unsigned __int64 bits;
+            c = LP(L, x + i, yy);
+            if (i == 0 && run[0] >= 8) n = 8;
+            bits = (n == 8 ? 0xFFULL : 1ULL) << (63 - (r * 8 + i) - (n - 1));
+            if (c == a) ma |= bits;
+            else if (!hb && !edge) { b = c; hb = 1; mb |= bits; }
+            else if (hb && c == b) mb |= bits;
+            else if (edge && (odd < 0 || (odd == r && c == oc))) { odd = r; oc = c; mo |= bits; }
+            else return;
+            if (n == 8) break;
         }
     }
     if (!hb) return;
     {
         MATCH *m;
         unsigned fg, bg;
-        if ((gi = glyph_find(~ma)) >= 0) { fg = b; bg = a; }
-        else if ((gi = glyph_find(ma)) >= 0) { fg = a; bg = b; }
+        unsigned __int64 mbg;
+        if ((gi = glyph_find(mb)) >= 0) { fg = b; bg = a; mbg = ma; }
+        else if ((gi = glyph_find(ma)) >= 0) { fg = a; bg = b; mbg = mb; }
         else return;
+        /* 地の違う行には、字の色とその行の地の色だけ */
+        if (odd >= 0 && (mbg & (0xFFULL << (56 - odd * 8)))) return;
         if (g_ncand >= MAXMATCH) return;
         m = &g_cand[g_ncand++];
         m->x = (short)x; m->y = (short)y; m->gi = (short)gi; m->w = g_weight[gi]; m->fg = fg; m->bg = bg;
+        m->odd = (short)odd; m->oc = oc;
     }
 }
 
@@ -140,7 +150,8 @@ static int cmp_weight(const void *p, const void *q) {
 }
 
 static int same_match(const MATCH *a, const MATCH *b) {
-    return a->x == b->x && a->y == b->y && a->gi == b->gi && a->fg == b->fg && a->bg == b->bg;
+    return a->x == b->x && a->y == b->y && a->gi == b->gi && a->fg == b->fg && a->bg == b->bg &&
+           a->odd == b->odd && (a->odd < 0 || a->oc == b->oc);
 }
 
 static int in_list(const MATCH *m, const MATCH *list, int n) {
@@ -207,7 +218,9 @@ static void paint_glyph(const LAYOUT *L, const MATCH *m) {
     for (y = 0; y < gh; y++) {
         unsigned *row = g_canvas + (size_t)(py0 + y) * g_cw + px0;
         unsigned short bits = s[y / sy];
-        for (x = 0; x < gw; x++) row[x] = (bits & (0x800 >> (x / sx))) ? m->fg : m->bg;
+        /* 地の違う行（巻物の縁）は、その行の地の色で */
+        unsigned bg = (m->odd >= 0 && y / (L->k * L->rd) == m->odd) ? m->oc : m->bg;
+        for (x = 0; x < gw; x++) row[x] = (bits & (0x800 >> (x / sx))) ? m->fg : bg;
     }
 }
 
