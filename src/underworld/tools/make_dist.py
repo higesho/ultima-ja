@@ -22,15 +22,33 @@ GAMES = {
 
 
 def patched_conf(g):
+    """GOG 版と Steam 版のどちらでも使える起動設定。
+    ゲームのフォルダに game.gog があれば GOG 版の手順（cloud_saves を重ね、game.gog を D: にして GOG.BAT）、
+    なければ Steam 版の手順（game.bin を D: にして、設定の中のランチャー）。どちらも先に ????.COM を読み込む。
+    元の設定: GOG 版はゲームのフォルダ（パッチ入りなら backup_<game>_real）、Steam 版は orig_steam/<game>"""
     t = open(os.path.join(g['dir'], g['conf']), 'rb').read().decode('latin1')
     if t.startswith('# Japanese patch'):  # ゲームのフォルダにはもうパッチが入っている。元の設定は backup_<game>_real に取ってある
         t = open(os.path.join(WORK, 'backup_' + g['key'] + '_real', g['conf']), 'rb').read().decode('latin1')
-    nl = '\r\n' if '\r\n' in t else '\n'
-    head = nl.join(['# Japanese patch: OpenGL output (for DOSBOX\\opengl32.dll) and sharp scaling',
-                    '[sdl]', 'output=opengl', '', '[render]', 'glshader=sharp', '', ''])
-    t2, n = re.subn(r'(?m)^c:(\r?\n)+GOG\.BAT', 'c:' + nl + 'LH ' + g['name'] + '.COM' + nl + 'GOG.BAT', t)
-    assert n == 1, 'GOG の起動設定の形が違う'
-    return (head + t2).encode('latin1')
+    s = open(os.path.join(WORK, 'orig_steam', g['key'], g['conf']), 'rb').read().decode('latin1')
+    gl = t.replace('\r\n', '\n').split('\n'); sl = s.replace('\r\n', '\n').split('\n')
+    mount = lambda ls: next(i for i, l in enumerate(ls) if re.fullmatch(r'(?i)mount c "\.\."\s*', l))
+    gi, si = mount(gl), mount(sl)
+    com = 'LH ' + g['name'] + '.COM'
+    # GOG 版: mount C ".." の後ろ（cloud_saves・game.gog・c:・GOG.BAT）。GOG.BAT の前に常駐部
+    gog = [l for l in gl[gi + 1:] if l.strip()]
+    assert gog[-1].upper() == 'GOG.BAT' and gog[-2].lower() == 'c:' and 'game.gog' in gog[-3], 'GOG の起動設定の形が違う'
+    gog[-1:-1] = [com]
+    # Steam 版: mount C ".." の後ろ。game.bin を D: にした直後に C: で常駐部を読み込み、元のランチャーへ続ける
+    steam = [l for l in sl[si + 1:] if not l.startswith('#mount')]
+    k = next(i for i, l in enumerate(steam) if 'game.bin' in l and l.lower().startswith('imgmount'))
+    steam[k + 1:k + 1] = ['c:', com]
+    assert steam[k + 3].lower() == 'd:' and any(l.lower() == 'exit' for l in steam), 'Steam の起動設定の形が違う'
+    while steam and not steam[-1].strip(): steam.pop()
+    head = ['# Japanese patch: OpenGL output (for DOSBOX\\opengl32.dll) and sharp scaling',
+            '# Works with both the GOG version (game.gog) and the Steam version (game.bin)',
+            '[sdl]', 'output=opengl', '', '[render]', 'glshader=sharp', '']
+    body = gl[:gi + 1] + ['if exist C:\\GAME.GOG goto gogver'] + steam + ['', ':gogver'] + gog + ['']
+    return '\r\n'.join(head + body).encode('latin1')
 
 
 def main(game):

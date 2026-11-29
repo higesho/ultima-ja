@@ -29,7 +29,11 @@ GAMES = {
                 SINGLES=[0x87, 0x88, 0x8a, 0x93, 0x94, 0x95, 0x96, 0x97, 0x99, 0xb1, 0xb2, 0xb8, 0xbe],
                 NAME='UWJP', EXE_TSV='uw1_exe.tsv', EN_TSV='uw1_en.tsv', TITLE='Ultima Underworld',
                 # 名札（会話の画面の上の、相手と自分の名前）。描く far 関数 0090:4CED が呼び出し側の SS:SP を CS:4C70・4C72 に取っておく
-                PLATE=dict(SAVSS=0x4C70, SAVSP=0x4C72, SITES=[(0x4B2, 0x90, 0xC5), (0x57E, 0x30, 0xC5)])),
+                PLATE=dict(SAVSS=0x4C70, SAVSP=0x4C72, SITES=[(0x4B2, 0x90, 0xC5), (0x57E, 0x30, 0xC5)]),
+                # オープニングなどの「字幕と声」の命令 0x0D（CUTS\csXXX.n00）。命令の表 DS:123A の 13 番 = ovl 59B8 の入口 0052（中身 0719）。
+                # 声が使えると声の番号だけ覚えて字幕を作らない（英語版でも字幕が出ない）ので、表を常駐部の cut0d に差し替え、
+                # 「声あり」の印（場面の +49 の bit 5）を外して 1 回（字幕を作る）、戻してもう 1 回（声）呼ぶ
+                CUT0D=dict(TAB=0x123A + 13 * 4, SEG=0x59B8, OFF=0x52)),
     'uw2': dict(DG=0x65E9, SEG_STR=0x3265, GS=0x601, SEG_RING=0x617D, RINGIDX=0x8F2, CASE1=0x82B, CASE2=0x86E,
                 SEG_LIB=0x85, SEG_LIBDS=0x370D, WFAR=0x454B, SEG_CHUNK=0x342C, CHUNK=0x23F, CHUNKW=0x3F9A,
                 L_H=0x4D0E, L_RB=0x4D10, L_TAB=0x4D18, L_W1=0x2D3C, L_W2=0x2D3E,
@@ -52,7 +56,7 @@ DG = G['DG']
 V = dict(OLD21=0x110, OLD66=0x114, GBASE=0x118, DGSEG=0x11A, LIBSEG=0x11C, LIBDS=0x11E, RINGSEG=0x120, DATH=0x122,
          FONTH=0x124, FONTST=0x126, FONTGEN=0x128, NBAK=0x12A, BAKGEN=0x12C, NBLOCKS=0x12E, ORIGCONT=0x130,
          NSLOT=0x134, WSLOT=0x136, CANJP=0x138, CAND=0x13A, LOGP=0x13C, STRIDE=0x146, FPAD=0x148, FOLD=0x14A, FNEW=0x14C, JPW=0x14E, WPREV=0x144, OLD33=0xAA0, MSEQ=0xAA4, MSTATE=0xAA6, MX=0xAA8, MY=0xAAA, MBTN=0xAAC, MTIMER=0xAAE, MPOLL=0xAB0, INDOS=0xAB2, MBUF=0xAC0, RDBUF=0x140, DATNAME=0x150,
-         PRESENT=0x1A0, SLOTCODE=0x220, SLOTID=0x2A0, BAKSLOT=0x2E0, STACKTOP=0xD20)
+         PRESENT=0x1A0, SLOTCODE=0x220, SLOTID=0x2A0, BAKSLOT=0x2E0, STACKTOP=0xD20, ORIG0D=0xAB4)
 CODE = 0xD20
 # 字の番号の候補（その行に出てこないものから使う）: 制御文字 → 使われにくい記号 → 数字・英字
 CANDS = [ord(c) for c in '`^_@#$%&*+<=>[]' + chr(92) + ';:"0123456789/()-,.!?' + "'"] + list(range(ord('A'), ord('Z') + 1)) + list(range(ord('a'), ord('z') + 1))   # 部品は 0x20〜0x7A の外の字を ? で描くので、その範囲だけ
@@ -400,6 +404,7 @@ pg_ex_c:
     loop pg_ex_c
     jmp pg_ex
 pg_ex_end:
+{CUTPATCH}
     lea ax, [bx+{SEG_STR}]
     ; 1. getstr
     mov es, ax
@@ -454,6 +459,33 @@ pg_done:
     pop bx
     pop ax
     ret
+
+; ======================================================== 字幕と声の命令（UW1 の 0x0D）
+;   本編の命令の表から far で呼ばれる: [bp+6] 引数の位置（far）、[bp+0Ah] 場面（DS の中）。AX = 使った引数の数
+;   声が使えるとき（場面 +49 の bit 5）は、bit 5 を外して元の処理を呼んで字幕を作らせ、戻してもう 1 回呼んで声を覚えさせる
+cut0d:
+    push bp
+    mov bp, sp
+    push si
+    mov si, word ptr [bp+0xa]
+    test byte ptr [si+0x49], 0x20
+    jz c0d_last
+    and byte ptr [si+0x49], 0xdf
+    push si
+    push word ptr [bp+8]
+    push word ptr [bp+6]
+    {CALL_ORIG0D}
+    add sp, 6
+    or byte ptr [si+0x49], 0x20
+c0d_last:
+    push si
+    push word ptr [bp+8]
+    push word ptr [bp+6]
+    {CALL_ORIG0D}
+    add sp, 6
+    pop si
+    pop bp
+    retf
 
 ; ======================================================== 文字列を1つ取り出す（本編の 32A8:0604 の代わり）
 getstr:
@@ -1507,7 +1539,26 @@ def game_kw(game):
              CHUNK=g['CHUNK'], CHUNK1=g['CHUNK'] + 1, CHUNK3=g['CHUNK'] + 3)
     k['PLATEFIX'] = plate_code(g)
     k.update(fill_code(g))
+    k['CUTPATCH_T'] = cut_code(g)
+    k['CUTPATCH'] = k['CUTPATCH_T'].replace('{cut0d}', '0')
     return k
+
+
+def cut_code(g):
+    """字幕と声の命令の表を cut0d に差し替える（patch_game の中、BX = 本編の先頭の段落。ES を使う）"""
+    c = g.get('CUT0D')
+    if not c:
+        return ''
+    t = c['TAB']
+    return NL.join([
+        '    ; 字幕と声の命令（0x0D）: 声があっても字幕を出す',
+        f"    mov es, word ptr cs:[{V['DGSEG']:#x}]",
+        f'    mov ax, word ptr es:[{t + 2:#x}]', '    sub ax, bx', f"    cmp ax, {c['SEG']:#x}", '    jne pg_cut_no',
+        f"    cmp word ptr es:[{t:#x}], {c['OFF']:#x}", '    jne pg_cut_no',
+        f"    mov word ptr cs:[{V['ORIG0D']:#x}], {c['OFF']:#x}",
+        f'    mov ax, word ptr es:[{t + 2:#x}]', f"    mov word ptr cs:[{V['ORIG0D'] + 2:#x}], ax",
+        f'    mov word ptr es:[{t:#x}], {{cut0d}}', f'    mov word ptr es:[{t + 2:#x}], cs',
+        'pg_cut_no:'])
 
 
 def plate_code(g):
@@ -1619,8 +1670,8 @@ def build(tsv, outdir, game='uw1'):
     kw = dict(V)
     kw.update(game_kw(game))
     kw.update(JMP_OLD21=fjmp(V['OLD21']), CALL_OLD21=fcall(V['OLD21']), JMP_ORIG=fjmp(V['ORIGCONT']),
-              JMP_OLD33=fjmp(V['OLD33']), CALL_OLD33=fcall(V['OLD33']))
-    names = ['getstr', 'breakfind', 'int21', 'int66', 'width_far']
+              JMP_OLD33=fjmp(V['OLD33']), CALL_OLD33=fcall(V['OLD33']), CALL_ORIG0D=fcall(V['ORIG0D']))
+    names = ['getstr', 'breakfind', 'int21', 'int66', 'width_far', 'cut0d']
     test = os.environ.get('UWJP_TEST') == '1'
     global RES
     if test and 'int33:' not in RES:
@@ -1638,6 +1689,7 @@ def build(tsv, outdir, game='uw1'):
         res = asm(RES, CODE, kw)
         lab = labels(RES, CODE, kw, names)
         kw.update(lab)
+        kw['CUTPATCH'] = kw['CUTPATCH_T'].replace('{cut0d}', hex(kw['cut0d']))   # 字幕と声の命令の表に入れる番地
         p = CODE + len(res)
         def put(name, data):
             nonlocal p
