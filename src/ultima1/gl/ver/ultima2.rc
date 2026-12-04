@@ -2,8 +2,8 @@
 #include <winver.h>
 
 1 VERSIONINFO
-FILEVERSION 1,2,0,0
-PRODUCTVERSION 1,2,0,0
+FILEVERSION 1,3,0,0
+PRODUCTVERSION 1,3,0,0
 FILEOS 0x40004L
 FILETYPE VFT_DLL
 BEGIN
@@ -14,8 +14,8 @@ BEGIN
       VALUE "CompanyName", "higesho"
       VALUE "ProductName", "ウルティマII 日本語化パッチ（非公式）"
       VALUE "FileDescription", "ウルティマII 日本語化パッチ（非公式）"
-      VALUE "FileVersion", "1.2.0.0"
-      VALUE "ProductVersion", "1.2"
+      VALUE "FileVersion", "1.3.0.0"
+      VALUE "ProductVersion", "1.3"
       VALUE "InternalName", "Ultima2_JP"
       VALUE "OriginalFilename", "opengl32.dll"
       VALUE "Comments", "https://higesho.github.io/ultima-ja/ultima2/"
