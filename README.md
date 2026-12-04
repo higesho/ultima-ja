@@ -18,7 +18,7 @@ GOG.com で販売されている版を対象に、I から VIII までを順に�
 | ウルティマII（Ultima II: The Revenge of the Enchantress） | 公開中 | [Ultima2_JP.zip](https://github.com/higesho/ultima-ja/releases/tag/ultima2-v1.2) |
 | ウルティマIII（Ultima III: Exodus） | 公開中 | [Ultima3_JP.zip](https://github.com/higesho/ultima-ja/releases/tag/ultima3-v1.2) |
 | ウルティマIV（Ultima IV: Quest of the Avatar） | 公開中 | [Ultima4_JP.zip](https://github.com/higesho/ultima-ja/releases/tag/ultima4-v1.3) |
-| ウルティマV（Ultima V: Warriors of Destiny） | 公開中 | [Ultima5_JP.zip](https://github.com/higesho/ultima-ja/releases/tag/ultima5-v1.2) |
+| ウルティマV（Ultima V: Warriors of Destiny） | 公開中 | [Ultima5_JP.zip](https://github.com/higesho/ultima-ja/releases/tag/ultima5-v1.3) |
 | ウルティマVI（Ultima VI: The False Prophet） | 公開中 | [Ultima6_JP.zip](https://github.com/higesho/ultima-ja/releases/tag/ultima6-v1.3) |
 | ウルティマVII（Ultima VII: The Black Gate ＋ The Forge of Virtue） | 公開中 | [Ultima7_JP.zip](https://github.com/higesho/ultima-ja/releases/tag/ultima7-v1.2) |
 | ウルティマVII 第2部 サーペントアイル（Ultima VII Part Two: Serpent Isle ＋ The Silver Seed） | 公開中 | [SerpentIsle_JP.zip](https://github.com/higesho/ultima-ja/releases/tag/ultima7si-v1.2) |

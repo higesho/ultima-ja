@@ -96,6 +96,20 @@ def encode_field(enc, text):
     return bytes(out)
 
 
+def fix_c0(orig, ja, where):
+    """訳の {c0} を元の命令のバイトに戻す。書き出し（tlk_extract.py）は 0xFF（あいさつの後の動き）と台本の最後の @ を
+    どちらも {c0} にしていたので、元の欄の同じ順番のバイトを見て 0xFF なら {ff} にする（{c0} のままだと @ が見え、動きもなくなる）"""
+    src = [b for i, b in enumerate(orig) if b == 0xFF or (i == len(orig) - 1 and b == 0xC0)]
+    n = ja.count("{c0}")
+    if not n:
+        return ja
+    if n != len(src):
+        WARN.append(f"{{c0}} の数が元と違う: {where}")
+        return ja
+    it = iter(src)
+    return re.sub(r"\{c0\}", lambda m: "{%02x}" % next(it), ja)
+
+
 def main(trfile, outdir, enc=None):
     game = os.path.join(B.HERE, "..", "game_test")
     items = []
@@ -112,7 +126,7 @@ def main(trfile, outdir, enc=None):
         npcs = read_tlk(os.path.join(game, name))
         for f, npc, field, ja in items:
             if f == name:
-                npcs[npc][1][field] = encode_field(enc, ja)
+                npcs[npc][1][field] = encode_field(enc, fix_c0(npcs[npc][1][field], ja, f"{f} {npc} {field}"))
         out = os.path.join(outdir, name[:-4] + ".TLJ")
         write_tlk(out, npcs)
         print("書き出し:", out, len(open(out, "rb").read()), "バイト")

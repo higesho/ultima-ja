@@ -45,6 +45,9 @@ MENU_COLS = {0x311C: 0x6C6, 0x312B: 0x6D8, 0x3140: 0x6EA, 0x3158: 0x6FC, 0x316E:
 GADGET = 0x251C                  # 本体にもとからある retf（pop bp; retf の retf）。常駐部から1文字関数を呼ぶときの戻り先
 THUNK_SIG = bytes.fromhex("5e8be55dcb")   # GADGET で終わる5バイト
 FONTSEG = 0x5398                 # DS:[0x5398] = フォント表のセグメント
+FONTIDX = 0x5388                 # DS:[0x5388] = いまのフォントの番号（0 = 普通の字、1 = ルーン文字。本体 0x1C9E で切り替え）
+JOIN_AT = 0x845                  # TALK.OVL: JOIN で台本から名前の頭 3 文字を [bp-6] に写す 16 バイト（mov ax,[0xBCDE] … movsb）
+JOIN_AX = 0xF54A                 # その代わりに int 21h（AX=この値）で常駐部の jn_fix を呼ぶ
 WINPTR = 0x539A                  # DS:[0x539A] = いまの窓（+4 桁、+5 行）
 DRVENT = 0x5350                  # DS:[0x5350] = 表示ドライバの far ポインタ（入口の番号を書いてから call far）
 # 可変幅の文章（FONT.OVL）が使う DS の変数
@@ -78,6 +81,8 @@ CODE = (_p + 15) & ~15
 
 RES = r'''
 int21:
+    cmp ax, {JOIN_AX}
+    je do_join
     cmp ah, 0x3d
     je do_open
     cmp ah, 0x3f
@@ -88,6 +93,66 @@ int21:
     je do_close
 chain:
     {jmp_old}
+
+; JOIN（TALK.OVL）: 台本の名前の欄（DS:[0xBCDE]）の頭 3 文字を SS:[BP-6] に写す。名簿の名前は英語なので、
+; 名前を訳した人は表 JOINTAB（日本語の名前の欄, 0, 英語の頭 3 文字）で英語の 3 文字に戻す。BP は呼び出し元のまま
+do_join:
+    push si
+    push di
+    push bx
+    mov si, word ptr [0xbcde]
+    mov di, {JOINTAB}
+jn_next:
+    cmp byte ptr cs:[di], 0
+    je jn_orig
+    mov bx, si
+jn_cmp:
+    mov al, byte ptr cs:[di]
+    or al, al
+    je jn_end
+    mov ah, byte ptr [bx]
+    xor ah, al
+    and ah, 0x7f
+    jne jn_skip
+    inc di
+    inc bx
+    jmp jn_cmp
+jn_end:
+    cmp byte ptr [bx], 0
+    jne jn_skip
+    inc di
+    mov ah, byte ptr [si]
+    and ah, 0x80
+    mov al, byte ptr cs:[di]
+    or al, ah
+    mov byte ptr ss:[bp-6], al
+    mov al, byte ptr cs:[di+1]
+    or al, ah
+    mov byte ptr ss:[bp-5], al
+    mov al, byte ptr cs:[di+2]
+    or al, ah
+    mov byte ptr ss:[bp-4], al
+    jmp jn_done
+jn_skip:
+    cmp byte ptr cs:[di], 0
+    je jn_skip2
+    inc di
+    jmp jn_skip
+jn_skip2:
+    add di, 4
+    jmp jn_next
+jn_orig:
+    mov al, byte ptr [si]
+    mov byte ptr ss:[bp-6], al
+    mov al, byte ptr [si+1]
+    mov byte ptr ss:[bp-5], al
+    mov al, byte ptr [si+2]
+    mov byte ptr ss:[bp-4], al
+jn_done:
+    pop bx
+    pop di
+    pop si
+    iret
 
 ; 表の項目: +0 名前の長さ, +1 名前(12), +13 ハンドル, +15 置き換えの表か位置の対応表（17 バイト）
 ; CS:SI の表から、ハンドルが BX の項目を探す。見つかれば ZF=1（SI=項目）
@@ -529,6 +594,8 @@ hook:
     mov al, byte ptr [bp+8]
     cmp al, 0xfb
     jae h_reset
+    cmp word ptr [{FONTIDX}], 0
+    jne h_reset
     and al, 0x7f
     mov bl, byte ptr cs:[{ST}]
     or bl, bl
@@ -1423,6 +1490,25 @@ def build_daj(game, story, enc):
     return maps
 
 
+def join_table(game):
+    """JOIN で使う表: 名簿（INIT.GAM）にいる人のうち、会話の名前の欄を訳した人の「日本語版の名前の欄, 0, 英語の頭 3 文字」"""
+    import build_tlj
+    init = open(os.path.join(game, "INIT.GAM"), "rb").read()
+    roster = {init[2 + 32 * k:2 + 32 * k + 9].split(b"\0")[0].lower() for k in range(1, 16)}
+    tab = b""
+    for f in ("CASTLE", "DWELLING", "KEEP", "TOWNE"):
+        tlj = os.path.join(game, f + ".TLJ")
+        if not os.path.exists(tlj):
+            continue
+        ja = dict(build_tlj.read_tlk(tlj))
+        for num, fields in build_tlj.read_tlk(os.path.join(game, f + ".TLK")):
+            en = bytes(c & 0x7F for c in fields[0])
+            if en.lower() in roster and num in ja and ja[num][0] != fields[0]:
+                tab += ja[num][0] + b"\0" + en[:3]
+                print(f"JOIN: {f} {num} {en.decode()}")
+    return tab + b"\0"
+
+
 def main(trfile, out, tlkfile=None, storyfile=None):
     game = os.path.join(HERE, "..", "game_test")
     data = open(os.path.join(game, "DATA.OVL"), "rb").read()
@@ -1468,7 +1554,7 @@ def main(trfile, out, tlkfile=None, storyfile=None):
 
     kw = dict(V)
     kw.update(STRBASE=STRBASE, NT=NT, N2=N2, SLOT=SLOT, SLOT8=SLOT * 8, PUTC=PUTC, GADGET=GADGET, GADGET_LO=GADGET & 0xFF, GADGET_HI=GADGET >> 8,
-              FONTSEG=FONTSEG, WINPTR=WINPTR, PSIGLEN=len(PUTC_SIG), TSIGLEN=len(THUNK_SIG),
+              FONTSEG=FONTSEG, FONTIDX=FONTIDX, JOIN_AX=JOIN_AX, JOINTAB=0x9000, WINPTR=WINPTR, PSIGLEN=len(PUTC_SIG), TSIGLEN=len(THUNK_SIG),
               STRLEN=STRLEN, SSIGLEN=len(STRLEN_SIG), DRVENT=DRVENT, **GAMEVARS,
               PFILES=0x9000, RFILES=0x9000, PUTS=PUTS, USIG=0x9000, JPUTS=0x9000, PATCHF=0x9000, FSIG=0x9000, JLAY=0x9000, FFONT=0x9000, FFONTSEG=0x900,
               SSIG=0x9000, SLEN=0x9000, PSIG=0x9000, TSIG=0x9000, HOOK=0x9000, LEADTAB=0x9000,
@@ -1495,7 +1581,11 @@ def main(trfile, out, tlkfile=None, storyfile=None):
     pt = b"".join(struct.pack("<HH", off, len(b)) + b for off, b in patches) + b"\xff\xff"
     put("PATCHES", pt)
     # TALK.OVL: 英語用の折り返し判定（桁＋単語のバイト数 >= 18 なら改行）を止める。日本語は行の右端で折り返す
-    put("PATCHT", struct.pack("<HHB", 0x5A3, 1, 0xFF) + struct.pack("<H", 0xFFFF))
+    #        JOIN の名前の頭 3 文字を、常駐部の do_join で写す（訳した名前を英語の名簿と照らせるように）
+    jfix = struct.pack("<BH", 0xB8, JOIN_AX) + bytes([0xCD, 0x21]) + bytes([0x90] * 11)
+    put("PATCHT", struct.pack("<HHB", 0x5A3, 1, 0xFF) + struct.pack("<HH", JOIN_AT, len(jfix)) + jfix
+        + struct.pack("<H", 0xFFFF))
+    put("JOINTAB", join_table(game))
     # INTRO.OVL: メニューの項目の桁を、訳の見える幅に合わせる
     pi = b""
     for off, ja in items:
