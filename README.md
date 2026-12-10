@@ -13,16 +13,16 @@ GOG.com で販売されている版を対象に、I から VIII までを順に�
 
 | 作品 | 状態 | ダウンロード |
 |---|---|---|
-| ウルティマ0 アカラベス（Ultima 0: Akalabeth / Akalabeth: World of Doom） | 公開中 | [Akalabeth_JP.zip](https://github.com/higesho/ultima-ja/releases/tag/akalabeth-v1.2) |
+| ウルティマ0 アカラベス（Ultima 0: Akalabeth / Akalabeth: World of Doom） | 公開中 | [Akalabeth_JP.zip](https://github.com/higesho/ultima-ja/releases/tag/akalabeth-v1.3) |
 | ウルティマI（Ultima I: The First Age of Darkness） | 公開中 | [Ultima1_JP.zip](https://github.com/higesho/ultima-ja/releases/tag/ultima1-v1.4) |
-| ウルティマII（Ultima II: The Revenge of the Enchantress） | 公開中 | [Ultima2_JP.zip](https://github.com/higesho/ultima-ja/releases/tag/ultima2-v1.3) |
+| ウルティマII（Ultima II: The Revenge of the Enchantress） | 公開中 | [Ultima2_JP.zip](https://github.com/higesho/ultima-ja/releases/tag/ultima2-v1.4) |
 | ウルティマIII（Ultima III: Exodus） | 公開中 | [Ultima3_JP.zip](https://github.com/higesho/ultima-ja/releases/tag/ultima3-v1.2) |
-| ウルティマIV（Ultima IV: Quest of the Avatar） | 公開中 | [Ultima4_JP.zip](https://github.com/higesho/ultima-ja/releases/tag/ultima4-v1.3) |
-| ウルティマV（Ultima V: Warriors of Destiny） | 公開中 | [Ultima5_JP.zip](https://github.com/higesho/ultima-ja/releases/tag/ultima5-v1.3) |
+| ウルティマIV（Ultima IV: Quest of the Avatar） | 公開中 | [Ultima4_JP.zip](https://github.com/higesho/ultima-ja/releases/tag/ultima4-v1.4) |
+| ウルティマV（Ultima V: Warriors of Destiny） | 公開中 | [Ultima5_JP.zip](https://github.com/higesho/ultima-ja/releases/tag/ultima5-v1.4) |
 | ウルティマVI（Ultima VI: The False Prophet） | 公開中 | [Ultima6_JP.zip](https://github.com/higesho/ultima-ja/releases/tag/ultima6-v1.3) |
 | ウルティマVII（Ultima VII: The Black Gate ＋ The Forge of Virtue） | 公開中 | [Ultima7_JP.zip](https://github.com/higesho/ultima-ja/releases/tag/ultima7-v1.2) |
 | ウルティマVII 第2部 サーペントアイル（Ultima VII Part Two: Serpent Isle ＋ The Silver Seed） | 公開中 | [SerpentIsle_JP.zip](https://github.com/higesho/ultima-ja/releases/tag/ultima7si-v1.2) |
-| ウルティマVIII（Ultima VIII: Pagan） | 公開中 | [Ultima8_JP.zip](https://github.com/higesho/ultima-ja/releases/tag/ultima8-v1.1) |
+| ウルティマVIII（Ultima VIII: Pagan） | 公開中 | [Ultima8_JP.zip](https://github.com/higesho/ultima-ja/releases/tag/ultima8-v1.2) |
 | ウルティマIX（Ultima IX: Ascension） | 公式日本語版の入れ方を案内 | [紹介ページ](https://higesho.github.io/ultima-ja/ultima9/) |
 | 外伝 マーシャン・ドリームズ（Worlds of Ultima: Martian Dreams） | 公開中 | [MartianDreams_JP.zip](https://github.com/higesho/ultima-ja/releases/tag/martian-v1.3) |
 | 外伝 サベージ・エンパイア（Worlds of Ultima: The Savage Empire） | 公開中 | [SavageEmpire_JP.zip](https://github.com/higesho/ultima-ja/releases/tag/savage-v1.2) |
