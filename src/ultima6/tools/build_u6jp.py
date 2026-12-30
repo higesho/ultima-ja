@@ -180,9 +180,14 @@ V = dict(OLD21=0x103, ORIG=0x107, LEAD=0x10B, LROW=0x10C, LCOL=0x10E, SAVE=0x110
          WPREV=0x118, WBEST=0x11A, WLAST=0x11C, CURGLY=0x11E, WDESC=0x120, CURNPC=0x122,
          ENTRY=0x124, DESC_G=0x12A, DESC_S=0x136, WSCN=0x142,
          UORIG=0x144, ULEAD=0x148, ULX=0x14A, ULSI=0x14C, UWSEG=0x14E, UPEND=0x150, UDSEG=0x152, UBT=0x154, UFONTPV=0x156, GOK=0x158, BKPOS=0x15A, BKW0=0x15C, BKID=0x15E,
-         PENDSCN=0x160, NMFN=0x162, UGFN=0x166, UGRET=0x16A, UGPTR=0x16E, UGSAVE=0x170, GDS=0x178)   # PENDSCN: 行にためた字の表の番号（ためるときに決める。0xFFFF = 決めていない）
+         PENDSCN=0x160, NMFN=0x162, UGFN=0x166, UGRET=0x16A, UGPTR=0x16E, UGSAVE=0x170, GDS=0x178,
+         GAPROW=0x17A, GAPCOL=0x17C, GAPN=0x17E, GAPPREV=0x180)   # PENDSCN: 行にためた字の表の番号（ためるときに決める。0xFFFF = 決めていない）
 # 表の説明（12バイト）: +0 組の位置、+2 組の数、+4 トレイルの数、+6 トレイルの表、+8 字形、+10 行頭禁則
-CODE = 0x17A
+CODE = 0x182
+# 相手のいない組（2 バイトで 1 字）は、バイトの数だけ桁が進むので 1 マス空く（「この朝 は」「見えるのは本 。」）。
+# メッセージ欄の行を描く所（0464:314D の call。戻り先 3151）から呼ばれたときだけ、空いた分（GAPN）だけ続きの字を左へ寄せて描く。
+#   GAPROW・GAPCOL: 次に続きの字が来る行と桁（違う所に描かれたら、寄せるのをやめる）、GAPPREV: 前の字
+MSGRET = 0x3151
 
 
 def fjmp(name):
@@ -814,6 +819,10 @@ hook:
     mov bp, sp
     push si
     push di
+    cmp word ptr [bp+2], {MSGRET}
+    jne k_g
+    call gapshift
+k_g:
     mov al, byte ptr [bp+0xa]
     mov bx, word ptr [{WIN}]
     test byte ptr [bx+6], 0x80
@@ -894,6 +903,13 @@ kt0:
     mov cx, word ptr cs:[{LCOL}]
     call draw
     pop ax
+    or ax, ax
+    jnz kt1
+    cmp word ptr [bp+2], {MSGRET}
+    jne k_done
+    inc word ptr cs:[{GAPN}]
+    jmp k_done
+kt1:
     mov dx, word ptr [bp+6]
     mov cx, word ptr [bp+8]
     call draw
@@ -907,6 +923,46 @@ k_pass:
     pop si
     pop bp
     {JMP_ORIG}
+
+gapshift:
+    mov ax, word ptr [bp+6]
+    mov cx, word ptr [bp+8]
+    cmp ax, word ptr cs:[{GAPROW}]
+    jne gs_new
+    cmp cx, word ptr cs:[{GAPCOL}]
+    je gs_1
+gs_new:
+    mov word ptr cs:[{GAPROW}], ax
+    mov word ptr cs:[{GAPN}], 0
+gs_1:
+    inc cx
+    mov word ptr cs:[{GAPCOL}], cx
+    mov al, byte ptr [bp+0xa]
+    xchg al, byte ptr cs:[{GAPPREV}]
+    cmp word ptr cs:[{GAPN}], 0
+    je gs_x
+    cmp al, 0x20
+    jne gs_2
+    cmp byte ptr [bp+0xa], 0x20
+    jne gs_2
+    dec word ptr cs:[{GAPN}]
+gs_2:
+    mov bx, word ptr [{WIN}]
+    mov al, byte ptr [bx+6]
+    push ax
+    and byte ptr [bx+6], 0x7f
+    mov ax, 0x20
+    push ax
+    push word ptr [bp+8]
+    push word ptr [bp+6]
+    {CALL_ORIG}
+    pop ax
+    mov bx, word ptr [{WIN}]
+    mov byte ptr [bx+6], al
+    mov ax, word ptr cs:[{GAPN}]
+    sub word ptr [bp+8], ax
+gs_x:
+    ret
 
 ensure_pend:
     cmp word ptr cs:[{PENDSCN}], 0xffff
@@ -2182,6 +2238,7 @@ def main(gamedir, trfile, out):
         for o in (UGEN_A, UGEN_B):
             assert ui[UGEN_SEG * 16 + o:UGEN_SEG * 16 + o + 5] == bytes.fromhex("9a4902ee12")
     ugen = parts["U"].gender if "U" in parts else {b"M": b"Male\0", b"F": b"Female\0"}
+    assert img[PUTC_SEG * 16 + MSGRET - 4:PUTC_SEG * 16 + MSGRET] == bytes([0xFF, 0x1E]) + struct.pack("<H", PTR_PUTC)
     cs16 = CONV_SEG * 16
     assert img[cs16 + NAMEEND_OFF:cs16 + NAMEEND_OFF + 7] == bytes.fromhex("f68464e780750c")
     assert img[cs16 + NAMEDOT_OFF:cs16 + NAMEDOT_OFF + 7] == bytes.fromhex("7505c60666e72e")
@@ -2219,7 +2276,7 @@ def main(gamedir, trfile, out):
                   HCHK2_H1=hchk2[0], HCHK2_H2=hchk2[1], COLF_OFF=COLF_OFF, COLF_LEN=COLF_LEN,
                   CCHK_H1=cchk[0], CCHK_H2=cchk[1], COLF2_OFF=COLF2_OFF, COLF2_LEN=COLF2_LEN,
                   CCHK2_H1=cchk2[0], CCHK2_H2=cchk2[1], HL_LIST=HL_LIST, LPREFIX=LPREFIX, COL_NORMAL=COL_NORMAL,
-                  SCENE_MAX=SCENE_MAX, BOOK_IDX=BOOK_IDX,
+                  SCENE_MAX=SCENE_MAX, MSGRET=MSGRET, BOOK_IDX=BOOK_IDX,
                   JMP_OLD21=fjmp("OLD21"), CALL_OLD21=fcall("OLD21"),
                   JMP_ORIG=fjmp("ORIG"), CALL_NMFN=fcall("NMFN"), CALL_UGFN=fcall("UGFN"),
                   U_GENCALL="call ugenpatch" if "U" in parts else "", E_GENCALL="",
