@@ -88,6 +88,17 @@ class Enc:
 
 
 # 本編の位置
+# 人物の名前を得る関数（CONV_SEG:00A0）: スクリプトの名前を写し、「0x80 以上の字」で名前の終わりとみなす。
+#   日本語の名前は 0xA0 以上の字で始まるので空になり、「不明。」と出ていた（v1.4 まで）→ 終わりの 0xF1 だけを見る
+NAMEEND_OFF = 0x00D9          # test byte [si+E764],80h / jne → cmp byte [si+E764],0F1h / je（同じ 7 バイト）
+NAMEDOT_OFF = 0x0102          # 人物 6Eh（Dr_ Cat）だけ 3 文字目を "." にする処理。日本語の名前では字が壊れるので飛ばす
+# 仲間に加わるとき（CONV_SEG:02ED）も同じ関数で名前を取り、DS:3236 の表に入れる（セーブデータに書かれる）。
+#   日本語の符号をセーブに残さないよう、最初からいる仲間と同じ英語の名前を渡す
+JOIN_OFF = 0x02ED
+NAMEBUF = 0xE764
+# v1.4 までに仲間にした人物は、名前が空のままセーブに入っている。別れると二度と誘えない人物もいるので、
+#   本編がファイルを開くたびに仲間の表を見て、空なら英語の名前を入れる（healname）。仲間の人数、番号（1 バイトずつ）、名前（14 バイトずつ）
+PARTYN, PARTYNPC, PARTYNAME = 0x8E50, 0x3533, 0x3236
 CONV_SEG, CONV_OFF, CONV_NEW = 0x0ECB, 0x1C51, 0x9C   # 会話の文章の判定 cmp [bp-1],80h → 9Ch
 DGROUP = 0x2D85               # 本編のデータのセグメント（ロード位置から）
 DATA2 = 0x2D32                # DGROUP の手前のデータの区画（戦闘・状態の文字列）。文字列の置き換えはここを基準にする
@@ -103,6 +114,14 @@ SLOT = 0x0D                   # U6.CH の空いている字（日本語の字形
 WRAP_OFF, WRAP_LEN = 0x30A8, 31                  # 折り返しの「空白か - の直後」を探す部分（0464 の中）
 BUF, LLEN, LDONE = 0xB651, 0x057A, 0x057B        # 1行分の文字、たまった長さ、描いた所まで
 HL_OFF, HL_LEN = 0x35DF, 35                      # @ の強調の処理（0464 の中）
+# 字を行にためる所（0464 の中）。0x32A3 の「mov al,[bx+6] / mov dl,[57Ah]」（字の色を読む）を colflag の呼び出しにする。
+# ルーン表示の窓（属性 8）では 0x2F75 で字に 0x80 が足されるが、行を描くのは > のあとで、そのときは属性 8 が消えている。
+# そこで、ためるときに字の色に 0x80 の印を付けておき、描くとき（hook）にそれを見て、日本語の字として読まないようにする
+COLF_OFF, COLF_LEN = 0x329F, 38                  # 照合する範囲（0x329F〜0x32C4）。書き換えるのは +4 から 7 バイト
+COLF2_OFF, COLF2_LEN = 0x3095, 19                # 行がいっぱいのとき、入ってきた字を行の端に置く所（同じ 7 バイト。0x30A8 からの折り返しの書き換えと重ならない）
+# colflag は、ためる字が本ごとの表・人物ごとの表の字（0x80〜0x9B）なら、その場で表を決めて番号を PENDSCN に覚える。
+# 本は読み終わると、置き場所 [SCRP] に音楽のデータが読み込まれる（26E2:09A8）。改行のない最後の行は、そのあとで描かれるので、
+# 描くとき（hook・wrapbrk）は置き場所を見ずに、覚えた番号の表を使う（ensure_pend）
 HL_LIST, LPREFIX, COL_NORMAL = 0x05BE, 0x057D, 0x2A56
 KINSOKU = set("、。，．・：；？！ー～…‥」』）］｝〉》ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ々ゝゞヽヾ")
 ASC_NOSTART = set(".,!?:;)]}")
@@ -137,6 +156,11 @@ XEXE = {
             (0x12E8, 0x12EC, 0x12EE, 0x12F0, 0x12F2, 0x12F4)),
 }
 U_IDX = 256
+# 性別（U.EXE）: "Male"/"Female" は表示だけでなく、先頭の字が 'M' か 'F' かで性別を決めるのにも使われる（0263:0D74、1A8D、055F ほか）。
+#   訳すと必ず男性になる（v1.4 まで）。データの 6 か所（DS からの位置）は英語のまま残し、
+#   表示する 2 か所（前作のキャラクターの確認と、作成後の確認。printf の呼び出し）でだけ日本語に差し替える（ugen）
+UGEN_KEEP = {0x469, 0x46E, 0x475, 0x47A, 0x4BD, 0x4C4}
+UGEN_SEG, UGEN_A, UGEN_B, UGEN_FN = 0x0263, 0x0421, 0x048A, 0x0249
 # 本編が開くときに日本語版へ振り替えるファイル。ゲームのファイルは書き換えない
 #   CONVERSE.JA/JB は遊ぶ人の所で U6JPMK.COM が作る。LOOK.JZD は配る（中身はタイルの番号と訳だけ）
 REDIRECT = [(b"CONVERSE.A", b"CONVERSE.JA"), (b"CONVERSE.B", b"CONVERSE.JB"), (b"LOOK.LZD", b"LOOK.JZD"),
@@ -155,9 +179,10 @@ U_CODES = list(range(0x80, 0x100))
 V = dict(OLD21=0x103, ORIG=0x107, LEAD=0x10B, LROW=0x10C, LCOL=0x10E, SAVE=0x110,
          WPREV=0x118, WBEST=0x11A, WLAST=0x11C, CURGLY=0x11E, WDESC=0x120, CURNPC=0x122,
          ENTRY=0x124, DESC_G=0x12A, DESC_S=0x136, WSCN=0x142,
-         UORIG=0x144, ULEAD=0x148, ULX=0x14A, ULSI=0x14C, UWSEG=0x14E, UPEND=0x150, UDSEG=0x152, UBT=0x154, UFONTPV=0x156, GOK=0x158, BKPOS=0x15A, BKW0=0x15C, BKID=0x15E)
+         UORIG=0x144, ULEAD=0x148, ULX=0x14A, ULSI=0x14C, UWSEG=0x14E, UPEND=0x150, UDSEG=0x152, UBT=0x154, UFONTPV=0x156, GOK=0x158, BKPOS=0x15A, BKW0=0x15C, BKID=0x15E,
+         PENDSCN=0x160, NMFN=0x162, UGFN=0x166, UGRET=0x16A, UGPTR=0x16E, UGSAVE=0x170, GDS=0x178)   # PENDSCN: 行にためた字の表の番号（ためるときに決める。0xFFFF = 決めていない）
 # 表の説明（12バイト）: +0 組の位置、+2 組の数、+4 トレイルの数、+6 トレイルの表、+8 字形、+10 行頭禁則
-CODE = 0x160
+CODE = 0x17A
 
 
 def fjmp(name):
@@ -183,6 +208,7 @@ c21:
 o21:
     cmp byte ptr cs:[{GOK}], 0
     je o21b
+    call healname
     call redir
     jc o21b
     clc
@@ -488,6 +514,7 @@ gpatch:
     mov byte ptr cs:[{LEAD}], 0
     mov byte ptr cs:[{UPEND}], 0
     mov word ptr cs:[{CURNPC}], 0xffff
+    mov word ptr cs:[{PENDSCN}], 0xffff
     mov si, {WRAP_OFF}
     mov cx, {WRAP_LEN}
     call hash
@@ -537,6 +564,31 @@ g_nowrap:
     cld
     rep stosb
 g_nohl:
+    mov si, {COLF_OFF}
+    mov cx, {COLF_LEN}
+    call hash
+    cmp bx, {CCHK_H1}
+    jne g_nocolf
+    cmp dx, {CCHK_H2}
+    jne g_nocolf
+    mov di, {COLF_OFF}+4
+    mov byte ptr es:[di], 0x9a
+    mov word ptr es:[di+1], {COLFLAG}
+    mov word ptr es:[di+3], cs
+    mov word ptr es:[di+5], 0x9090
+    mov si, {COLF2_OFF}
+    mov cx, {COLF2_LEN}
+    call hash
+    cmp bx, {CCHK2_H1}
+    jne g_nocolf
+    cmp dx, {CCHK2_H2}
+    jne g_nocolf
+    mov di, {COLF2_OFF}+4
+    mov byte ptr es:[di], 0x9a
+    mov word ptr es:[di+1], {COLFLAG}
+    mov word ptr es:[di+3], cs
+    mov word ptr es:[di+5], 0x9090
+g_nocolf:
     mov ax, es
     sub ax, {PUTC_SEG}
     add ax, {CONV_SEG}
@@ -548,6 +600,33 @@ g_nohl:
     mov byte ptr es:[{CONV_OFF}], {CONV_NEW}
     mov byte ptr cs:[{GOK}], 1
 g_noconv:
+    cmp word ptr es:[{NAMEEND_OFF}], 0x84f6
+    jne g_nonm
+    cmp word ptr es:[{NAMEEND_OFF}+2], {NAMEBUF}
+    jne g_nonm
+    cmp word ptr es:[{NAMEEND_OFF}+4], 0x7580
+    jne g_nonm
+    cmp word ptr es:[{NAMEDOT_OFF}], 0x0575
+    jne g_nonm
+    cmp word ptr es:[{NAMEDOT_OFF}+2], 0x06c6
+    jne g_nonm
+    cmp word ptr es:[{JOIN_OFF}], 0xe80e
+    jne g_nonm
+    cmp word ptr es:[{JOIN_OFF}+2], 0xfdaf
+    jne g_nonm
+    cmp word ptr es:[{JOIN_OFF}+4], 0xf08b
+    jne g_nonm
+    mov word ptr es:[{NAMEEND_OFF}], 0xbc80
+    mov word ptr es:[{NAMEEND_OFF}+4], 0x74f1
+    mov byte ptr es:[{NAMEDOT_OFF}], 0xeb
+    mov byte ptr es:[{JOIN_OFF}], 0x9a
+    mov word ptr es:[{JOIN_OFF}+1], {JOINNAME}
+    mov word ptr es:[{JOIN_OFF}+3], cs
+    mov byte ptr es:[{JOIN_OFF}+5], 0x90
+    mov word ptr cs:[{NMFN}], 0x00a0
+    mov word ptr cs:[{NMFN}+2], es
+    mov word ptr cs:[{GDS}], ds
+g_nonm:
     mov ax, ds
     sub ax, {DGROUP}-{DATA2}
     mov es, ax
@@ -566,12 +645,182 @@ g_x:
     pop ax
     ret
 
+joinname:
+    push bp
+    mov bp, sp
+    push di
+    mov ax, word ptr [bp+6]
+    call jfind
+    jc jn_o
+    mov di, {NAMEBUF}
+    call jcopy
+    mov ax, {NAMEBUF}
+    jmp jn_x
+jn_o:
+    push ax
+    {CALL_NMFN}
+jn_x:
+    mov si, ax
+    pop di
+    pop bp
+    retf 2
+
+jfind:
+    mov si, {JOINTAB}
+jf_l:
+    cmp byte ptr cs:[si], 0
+    je jf_no
+    cmp al, byte ptr cs:[si]
+    je jf_ok
+jf_s:
+    inc si
+    cmp byte ptr cs:[si], 0
+    jne jf_s
+    inc si
+    jmp jf_l
+jf_no:
+    stc
+    ret
+jf_ok:
+    inc si
+    clc
+    ret
+
+jcopy:
+    mov al, byte ptr cs:[si]
+    mov byte ptr [di], al
+    inc si
+    inc di
+    or al, al
+    jne jcopy
+    ret
+
+healname:
+    push ax
+    push bx
+    push cx
+    push si
+    push di
+    mov ax, ds
+    cmp ax, word ptr cs:[{GDS}]
+    jne he_x
+    cmp word ptr [{NAME_OFF}], 0x3655
+    jne he_x
+    mov cl, byte ptr [{PARTYN}]
+    xor ch, ch
+    jcxz he_x
+    cmp cx, 16
+    ja he_x
+    mov di, {PARTYNAME}
+    mov bx, {PARTYNPC}
+he_l:
+    cmp byte ptr [di], 0
+    jne he_n
+    mov al, byte ptr [bx]
+    call jfind
+    jc he_n
+    push di
+    call jcopy
+    pop di
+he_n:
+    add di, 14
+    inc bx
+    loop he_l
+he_x:
+    pop di
+    pop si
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+ugenpatch:
+    mov ax, ds
+    sub ax, {U_DS}-{UGEN_SEG}
+    mov es, ax
+    cmp byte ptr es:[{UGEN_A}], 0x9a
+    jne ug_px
+    cmp word ptr es:[{UGEN_A}+1], {UGEN_FN}
+    jne ug_px
+    cmp byte ptr es:[{UGEN_B}], 0x9a
+    jne ug_px
+    cmp word ptr es:[{UGEN_B}+1], {UGEN_FN}
+    jne ug_px
+    mov ax, word ptr es:[{UGEN_A}+3]
+    mov word ptr cs:[{UGFN}], {UGEN_FN}
+    mov word ptr cs:[{UGFN}+2], ax
+    mov word ptr es:[{UGEN_A}+1], {UGEN}
+    mov word ptr es:[{UGEN_A}+3], cs
+    mov word ptr es:[{UGEN_B}+1], {UGEN}
+    mov word ptr es:[{UGEN_B}+3], cs
+ug_px:
+    ret
+
+ugen:
+    pop word ptr cs:[{UGRET}]
+    pop word ptr cs:[{UGRET}+2]
+    push bp
+    mov bp, sp
+    push si
+    push di
+    mov si, word ptr [bp+8]
+    mov word ptr cs:[{UGPTR}], si
+    xor di, di
+ug_s:
+    mov al, byte ptr [si]
+    mov byte ptr cs:[di+{UGSAVE}], al
+    inc si
+    inc di
+    cmp di, 8
+    jb ug_s
+    mov si, word ptr cs:[{UGPTR}]
+    mov di, {UGTXT_F}
+    cmp byte ptr [si], 0x46
+    je ug_c
+    mov di, {UGTXT_M}
+    cmp byte ptr [si], 0x4d
+    jne ug_d
+ug_c:
+    mov al, byte ptr cs:[di]
+    mov byte ptr [si], al
+    inc si
+    inc di
+    or al, al
+    jne ug_c
+ug_d:
+    pop di
+    pop si
+    pop bp
+    {CALL_UGFN}
+    push si
+    push di
+    mov si, word ptr cs:[{UGPTR}]
+    xor di, di
+ug_r:
+    mov al, byte ptr cs:[di+{UGSAVE}]
+    mov byte ptr [si], al
+    inc si
+    inc di
+    cmp di, 8
+    jb ug_r
+    pop di
+    pop si
+    push word ptr cs:[{UGRET}+2]
+    push word ptr cs:[{UGRET}]
+    retf
+
 hook:
     push bp
     mov bp, sp
     push si
     push di
     mov al, byte ptr [bp+0xa]
+    mov bx, word ptr [{WIN}]
+    test byte ptr [bx+6], 0x80
+    jz k_nr
+    and byte ptr [bx+6], 0x7f
+    jmp k_pass
+k_nr:
     cmp byte ptr cs:[{LEAD}], 0
     je k_0
     jmp k_trail
@@ -586,7 +835,7 @@ k_0:
     jae k_s
     cmp al, 0x9c
     jae k_pass
-    call ensure_scene
+    call ensure_pend
     mov al, byte ptr [bp+0xa]
     mov si, {DESC_S}
 k_s:
@@ -658,6 +907,22 @@ k_pass:
     pop si
     pop bp
     {JMP_ORIG}
+
+ensure_pend:
+    cmp word ptr cs:[{PENDSCN}], 0xffff
+    jne ep_id
+    jmp ensure_scene
+ep_id:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+    push ds
+    push es
+    mov ax, word ptr cs:[{PENDSCN}]
+    jmp es_cmp
 
 ensure_scene:
     push ax
@@ -1014,6 +1279,28 @@ ud_0:
 ud_x:
     ret
 
+colflag:
+    mov al, byte ptr [bp+6]
+    cmp al, 0x80
+    jb cf_c
+    cmp al, 0x9c
+    jae cf_c
+    test byte ptr [bx+8], 8
+    jnz cf_c
+    call ensure_scene
+    push ax
+    mov ax, word ptr cs:[{CURNPC}]
+    mov word ptr cs:[{PENDSCN}], ax
+    pop ax
+cf_c:
+    mov al, byte ptr [bx+6]
+    test byte ptr [bx+8], 8
+    jz cf_x
+    or al, 0x80
+cf_x:
+    mov dl, byte ptr [{LLEN}]
+    retf
+
 hlend:
     push bp
     mov bp, sp
@@ -1092,7 +1379,7 @@ wb_1:
     cmp byte ptr cs:[{WSCN}], 0
     jne wb_g
     mov byte ptr cs:[{WSCN}], 1
-    call ensure_scene
+    call ensure_pend
 wb_g:
     mov di, ax
     shl di, 1
@@ -1311,6 +1598,7 @@ upatch:
     mov word ptr cs:[{UFONTPV}], {U_FONTP}
     mov byte ptr cs:[{GOK}], 0
     mov byte ptr cs:[{UPEND}], 1
+    {U_GENCALL}
 up_x:
     pop es
     pop ds
@@ -1630,6 +1918,7 @@ class UPart:
     def __init__(self, gamedir, tsv, font, x):
         from conv_text import read_tsv
         self.x = x
+        self.gender = {}              # 性別の訳の符号（b"M"、b"F"）。record() で入る
         img = exe_image(gamedir, x["EXE"])
         ds = x["DS"] * 16
         assert img[ds + x["NAME_OFF"]:ds + x["NAME_OFF"] + 7] == b"u6.set\0"
@@ -1700,6 +1989,10 @@ class UPart:
         for (off, e, v, (h1, h2)), new in zip(self.rows, news):
             if len(new) > len(e) + 1:
                 skipped.append((off, v, len(new) - 1, len(e)))
+                continue
+            if self.x["EXE"] == "U.EXE" and off in UGEN_KEEP:
+                assert e in (b"Male", b"Female") and len(new) <= 8
+                self.gender[e[:1]] = new
                 continue
             ss.append((off, len(e), h1, h2, new))
         struct.pack_into("<5H", rec, UR_HEAD, len(cs.trails), len(pairs), scene + p_pairs, scene + p_gly, scene + p_nost)
@@ -1784,6 +2077,12 @@ def main(gamedir, trfile, out):
     # 0x7C28 の far call のセグメント（2バイト）は読み込み位置で足し直されるので、照合から外す
     hchk = h12(img[hl:hl + 10])
     hchk2 = h12(img[hl + 12:hl + HL_LEN])
+    colf = PUTC_SEG * 16 + COLF_OFF
+    assert img[colf + 4:colf + 11] == bytes.fromhex("8a47068a167a05")
+    cchk = h12(img[colf:colf + COLF_LEN])
+    colf2 = PUTC_SEG * 16 + COLF2_OFF
+    assert img[colf2 + 4:colf2 + 11] == bytes.fromhex("8a47068a167a05")
+    cchk2 = h12(img[colf2:colf2 + COLF2_LEN])
     tr = read_translation(trfile)
     font = load_bdf(BDF)
 
@@ -1877,6 +2176,28 @@ def main(gamedir, trfile, out):
         if os.environ.get(env):
             parts[tag] = UPart(gamedir, os.environ[env], font, XEXE[tag])
 
+    if "U" in parts:
+        parts["U"].record(0)          # 性別の訳の符号を先に決める
+        ui = exe_image(gamedir, "U.EXE")
+        for o in (UGEN_A, UGEN_B):
+            assert ui[UGEN_SEG * 16 + o:UGEN_SEG * 16 + o + 5] == bytes.fromhex("9a4902ee12")
+    ugen = parts["U"].gender if "U" in parts else {b"M": b"Male\0", b"F": b"Female\0"}
+    cs16 = CONV_SEG * 16
+    assert img[cs16 + NAMEEND_OFF:cs16 + NAMEEND_OFF + 7] == bytes.fromhex("f68464e780750c")
+    assert img[cs16 + NAMEDOT_OFF:cs16 + NAMEDOT_OFF + 7] == bytes.fromhex("7505c60666e72e")
+    assert img[cs16 + JOIN_OFF:cs16 + JOIN_OFF + 6] == bytes.fromhex("0ee8affd8bf0")
+    # 仲間に加わる命令（0xCA）を持つスクリプトの人物: 番号 + 英語の名前 + 0
+    jointab = bytearray()
+    from u6conv import load_items
+    for f in ("CONVERSE.A", "CONVERSE.B"):
+        for _, raw in load_items(os.path.join(gamedir, f)):
+            if raw and raw[0] == 0xFF and raw[1] and 0xCA in raw:
+                nm = raw[2:raw.index(0xF1)]
+                assert 0 < len(nm) <= 13 and max(nm) < 0x80
+                jointab += bytes([raw[1]]) + nm + b"\0"
+    jointab += b"\0"
+    print(f"仲間に加わる人物の英語の名前: {len(jointab)} バイト")
+
     def build(addr):
         sc = addr["SCENE"]
         ukw = dict(U_SMAP=sc + UR_SMAP, U_LIDX=sc + UR_LIDX, U_TIDX=sc + UR_TIDX, U_FAKE=sc + UR_FAKE,
@@ -1895,12 +2216,18 @@ def main(gamedir, trfile, out):
                   WRAP_OFF=WRAP_OFF, WRAP_LEN=WRAP_LEN, WCHK_H1=wchk[0], WCHK_H2=wchk[1],
                   BUF=BUF, LLEN=LLEN, LDONE=LDONE, CONV_SEG=CONV_SEG, CONV_OFF=CONV_OFF, CONV_NEW=CONV_NEW,
                   HL_OFF=HL_OFF, HL_LEN=HL_LEN, HCHK_H1=hchk[0], HCHK_H2=hchk[1],
-                  HCHK2_H1=hchk2[0], HCHK2_H2=hchk2[1], HL_LIST=HL_LIST, LPREFIX=LPREFIX, COL_NORMAL=COL_NORMAL,
+                  HCHK2_H1=hchk2[0], HCHK2_H2=hchk2[1], COLF_OFF=COLF_OFF, COLF_LEN=COLF_LEN,
+                  CCHK_H1=cchk[0], CCHK_H2=cchk[1], COLF2_OFF=COLF2_OFF, COLF2_LEN=COLF2_LEN,
+                  CCHK2_H1=cchk2[0], CCHK2_H2=cchk2[1], HL_LIST=HL_LIST, LPREFIX=LPREFIX, COL_NORMAL=COL_NORMAL,
                   SCENE_MAX=SCENE_MAX, BOOK_IDX=BOOK_IDX,
                   JMP_OLD21=fjmp("OLD21"), CALL_OLD21=fcall("OLD21"),
-                  JMP_ORIG=fjmp("ORIG"), CALL_ORIG=fcall("ORIG"), **ukw, **addr)
+                  JMP_ORIG=fjmp("ORIG"), CALL_NMFN=fcall("NMFN"), CALL_UGFN=fcall("UGFN"),
+                  U_GENCALL="call ugenpatch" if "U" in parts else "", E_GENCALL="",
+                  NAMEEND_OFF=NAMEEND_OFF, NAMEDOT_OFF=NAMEDOT_OFF, JOIN_OFF=JOIN_OFF, NAMEBUF=NAMEBUF, PARTYN=PARTYN, PARTYNPC=PARTYNPC, PARTYNAME=PARTYNAME,
+                  UGEN_SEG=UGEN_SEG, UGEN_A=UGEN_A, UGEN_B=UGEN_B, UGEN_FN=UGEN_FN, CALL_ORIG=fcall("ORIG"), **ukw, **addr)
         # 入口の番地は、末尾に .word で並べて組み立て器に出させる（途中までの長さで見積もると、跳び先の長さの違いでずれる）
-        names = ["hook", "wrapbrk", "hlend", "uhook", "ufirst", "ubrk", "ujust", "efirst", "ebrk", "ejust"]
+        names = ["hook", "wrapbrk", "hlend", "colflag", "uhook", "ufirst", "ubrk", "ujust", "efirst", "ebrk", "ejust",
+                 "joinname", "ugen"]
         full = asm(RES + "\n_labels:\n" + "".join(f"    .word {x}\n" for x in names), CODE, kw)
         code = full[:-2 * len(names)]
         labs = dict(zip(names, struct.unpack(f"<{len(names)}H", full[-2 * len(names):])))
@@ -1908,9 +2235,11 @@ def main(gamedir, trfile, out):
 
         def label(name):
             return labs[name]
-        lay = {"HOOK": label("hook"), "WRAPBRK": label("wrapbrk"), "HLEND": label("hlend"), "UHOOK": label("uhook"),
+        lay = {"HOOK": label("hook"), "WRAPBRK": label("wrapbrk"), "HLEND": label("hlend"), "COLFLAG": label("colflag"),
+               "UHOOK": label("uhook"),
                "UFIRST": label("ufirst"), "UBRK": label("ubrk"), "UJUST": label("ujust"),
-               "EFIRST": label("efirst"), "EBRK": label("ebrk"), "EJUST": label("ejust")}
+               "EFIRST": label("efirst"), "EBRK": label("ebrk"), "EJUST": label("ejust"),
+               "JOINNAME": label("joinname"), "UGEN": label("ugen")}
         p = CODE + len(code)
         tail = bytearray()
 
@@ -1931,6 +2260,9 @@ def main(gamedir, trfile, out):
         put("NOST_G", bytes([0]) + bytes(1 if c in KINSOKU else 0 for c in chars))
         put("ASCNS", bytes(1 if chr(c) in ASC_NOSTART else 0 for c in range(128)))
         put("GLY_G", gly)
+        put("JOINTAB", bytes(jointab))
+        put("UGTXT_M", ugen[b"M"])
+        put("UGTXT_F", ugen[b"F"])
         put("STRS", strtab(p + len(tail), strs))
         # 折り返しの関数への割り込み（呼ぶ先のセグメントは常駐部が自分の cs を書き込む）
         for tag, x in XEXE.items():
@@ -1950,9 +2282,10 @@ def main(gamedir, trfile, out):
         lay["SCENE"] = p + len(tail)
         return code, bytes(tail), lay
 
-    keys = ["HOOK", "WRAPBRK", "HLEND", "UHOOK", "UFIRST", "UBRK", "UJUST", "UCP", "UCP_S0", "UCP_S1", "UCP_S2",
+    keys = ["HOOK", "WRAPBRK", "HLEND", "COLFLAG", "UHOOK", "UFIRST", "UBRK", "UJUST", "UCP", "UCP_S0", "UCP_S1", "UCP_S2",
             "EFIRST", "EBRK", "EJUST", "ECP", "ECP_S0", "ECP_S1", "ECP_S2", "NAME_U6CH", "NAME_DAT", "NAME_U6SET", "NAME_CFG", "RTAB", "SMAP", "LIDX", "TIDX_G", "TIDX_S",
-            "PAIRS_G", "NOST_G", "ASCNS", "GLY_G", "STRS", "SCENE"]
+            "PAIRS_G", "NOST_G", "ASCNS", "GLY_G", "STRS", "SCENE",
+            "JOINNAME", "UGEN", "JOINTAB", "UGTXT_M", "UGTXT_F"]
     addr = {k: 0x1234 for k in keys}
     for _ in range(8):
         code, tail, lay = build(addr)
